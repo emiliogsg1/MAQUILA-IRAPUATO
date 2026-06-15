@@ -1,5 +1,9 @@
 # Despliegue en Render (opción unificada)
 
+> **⚠️ La URL NO es `maquila-irapuato.onrender.com`** (ese dominio no tiene servicio → dice "Not Found").
+> La URL correcta está en Render → tu **Web Service** → arriba, algo como:
+> `https://one-price-maquila-xxxx.onrender.com`
+
 Un solo servicio: **API Express + frontend React** en la misma URL.  
 Sin Vercel, sin CORS entre dominios, un solo panel.
 
