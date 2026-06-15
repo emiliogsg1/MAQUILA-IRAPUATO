@@ -12,6 +12,7 @@ import { AccountPage } from './pages/AccountPage';
 import { ClientAccountPage } from './pages/ClientAccountPage';
 import { IncidentsPage } from './pages/IncidentsPage';
 import { ImportPage } from './pages/ImportPage';
+import { ProfilePage } from './pages/ProfilePage';
 
 function Protected({ children, roles }: { children: React.ReactNode; roles?: string[] }) {
   const { user, loading } = useAuth();
@@ -144,6 +145,7 @@ function AppRoutes() {
             </Protected>
           }
         />
+        <Route path="perfil" element={<ProfilePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

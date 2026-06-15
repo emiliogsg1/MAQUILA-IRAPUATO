@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { prisma } from '../lib/prisma';
+import { db } from '../db';
 import { AuthRequest, requireAuth } from '../middleware/auth';
 import { JwtPayload } from '../types';
 
@@ -14,11 +14,7 @@ router.post('/login', async (req, res, next) => {
       return res.status(400).json({ message: 'Email y contraseña requeridos' });
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email },
-      include: { role: true },
-    });
-
+    const user = await db.findUserByEmail(email);
     if (!user?.active) {
       return res.status(401).json({ message: 'Credenciales inválidas' });
     }
@@ -58,19 +54,42 @@ router.post('/login', async (req, res, next) => {
 
 router.get('/me', requireAuth, async (req: AuthRequest, res, next) => {
   try {
-    const user = await prisma.user.findUnique({
-      where: { id: req.user!.sub },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        clientId: true,
-        active: true,
-        role: { select: { code: true, name: true, permissions: true } },
-        client: { select: { id: true, name: true } },
-      },
-    });
+    const user = await db.findUserById(req.user!.sub, true, true);
     res.json(user);
+  } catch (e) {
+    next(e);
+  }
+});
+
+router.post('/change-password', requireAuth, async (req: AuthRequest, res, next) => {
+  try {
+    const { currentPassword, newPassword } = req.body as {
+      currentPassword?: string;
+      newPassword?: string;
+    };
+
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ message: 'Contraseña actual y nueva son requeridas' });
+    }
+
+    if (newPassword.length < 6) {
+      return res.status(400).json({ message: 'La nueva contraseña debe tener al menos 6 caracteres' });
+    }
+
+    const user = await db.findUserByEmail(req.user!.email);
+    if (!user?.active) {
+      return res.status(401).json({ message: 'Usuario no encontrado' });
+    }
+
+    const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+    if (!valid) {
+      return res.status(400).json({ message: 'La contraseña actual no es correcta' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await db.updateUserPassword(user.id, passwordHash);
+
+    res.json({ message: 'Contraseña actualizada' });
   } catch (e) {
     next(e);
   }

@@ -3,7 +3,9 @@ dist
 web/dist
 .env
 .env.local
+secrets/
 *.log
+*.tsbuildinfo
 .DS_Store
 apps
 packages

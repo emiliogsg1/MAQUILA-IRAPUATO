@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { GarmentDeliveryStatus } from '@prisma/client';
-import { prisma } from '../lib/prisma';
+import { db } from '../db';
 import { AuthRequest, requireAuth, requirePermissions } from '../middleware/auth';
 import {
   assertClientAccess,
@@ -27,19 +27,14 @@ router.get('/weekly', requireAuth, requirePermissions('account:read'), async (re
       : getFridayOfWeek(new Date());
     const { start, end } = getWeekRange(weekEndingDate);
 
-    const client = await prisma.client.findUnique({ where: { id: clientId } });
+    const client = await db.findClientById(clientId);
     if (!client) return res.status(404).json({ message: 'Cliente no encontrado' });
 
-    const deliveredGarments = await prisma.orderGarment.findMany({
-      where: {
-        deliveryStatus: GarmentDeliveryStatus.DELIVERED,
-        deliveredAt: { gte: start, lte: end },
-        order: { clientId },
-      },
-      include: {
-        order: { select: { id: true, folio: true } },
-        priceItem: { select: { name: true, specification: true } },
-      },
+    const deliveredGarments = await db.findGarmentsDelivered({
+      clientId,
+      deliveryStatus: GarmentDeliveryStatus.DELIVERED,
+      deliveredFrom: start,
+      deliveredTo: end,
     });
 
     const orderMap = new Map<string, {
@@ -72,22 +67,19 @@ router.get('/weekly', requireAuth, requirePermissions('account:read'), async (re
       });
     }
 
-    const payments = await prisma.payment.findMany({
-      where: { clientId, paidAt: { gte: start, lte: end } },
-      orderBy: { paidAt: 'asc' },
-    });
+    const payments = await db.findPayments(clientId);
+    const weekPayments = payments.filter(
+      (p) => p.paidAt >= start && p.paidAt <= end,
+    );
 
     const totalDelivered = [...orderMap.values()].reduce((s, o) => s + o.total, 0);
-    const totalPaid = payments.reduce((s, p) => s + Number(p.amount), 0);
+    const totalPaid = weekPayments.reduce((s, p) => s + Number(p.amount), 0);
 
-    const lifetimeDelivered = await prisma.orderGarment.aggregate({
-      where: { deliveryStatus: GarmentDeliveryStatus.DELIVERED, order: { clientId } },
-      _sum: { lineTotal: true },
+    const lifetimeDelivered = await db.sumGarmentLineTotals({
+      clientId,
+      deliveryStatus: GarmentDeliveryStatus.DELIVERED,
     });
-    const lifetimePaid = await prisma.payment.aggregate({
-      where: { clientId },
-      _sum: { amount: true },
-    });
+    const lifetimePaid = await db.sumPayments({ clientId });
 
     res.json({
       clientId,
@@ -95,7 +87,7 @@ router.get('/weekly', requireAuth, requirePermissions('account:read'), async (re
       weekEndingDate: weekEndingDate.toISOString().slice(0, 10),
       deliveredOrders: [...orderMap.values()],
       totalDelivered,
-      payments: payments.map((p) => ({
+      payments: weekPayments.map((p) => ({
         id: p.id,
         amount: Number(p.amount),
         method: p.method,
@@ -104,8 +96,7 @@ router.get('/weekly', requireAuth, requirePermissions('account:read'), async (re
       })),
       totalPaid,
       weekBalance: totalDelivered - totalPaid,
-      lifetimeBalance:
-        Number(lifetimeDelivered._sum.lineTotal ?? 0) - Number(lifetimePaid._sum.amount ?? 0),
+      lifetimeBalance: lifetimeDelivered - lifetimePaid,
     });
   } catch (e) {
     next(e);
@@ -115,20 +106,15 @@ router.get('/weekly', requireAuth, requirePermissions('account:read'), async (re
 router.get('/balances', requireAuth, requirePermissions('account:read', 'dashboard:read'), async (req: AuthRequest, res, next) => {
   try {
     assertOwner(req.user!.role);
-    const clients = await prisma.client.findMany({ where: { active: true }, orderBy: { name: 'asc' } });
+    const clients = await db.findActiveClients();
 
     const balances = await Promise.all(
       clients.map(async (client) => {
-        const delivered = await prisma.orderGarment.aggregate({
-          where: { deliveryStatus: GarmentDeliveryStatus.DELIVERED, order: { clientId: client.id } },
-          _sum: { lineTotal: true },
+        const totalDelivered = await db.sumGarmentLineTotals({
+          clientId: client.id,
+          deliveryStatus: GarmentDeliveryStatus.DELIVERED,
         });
-        const paid = await prisma.payment.aggregate({
-          where: { clientId: client.id },
-          _sum: { amount: true },
-        });
-        const totalDelivered = Number(delivered._sum.lineTotal ?? 0);
-        const totalPaid = Number(paid._sum.amount ?? 0);
+        const totalPaid = await db.sumPayments({ clientId: client.id });
         return {
           clientId: client.id,
           clientName: client.name,

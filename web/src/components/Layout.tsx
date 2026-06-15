@@ -77,11 +77,17 @@ export function Layout() {
           <p className="truncate text-sm font-medium text-ink">{user.name}</p>
           <p className="text-xs text-ink/50">{ROLE_LABEL[user.role]}</p>
           <button
+            onClick={() => navigate('/perfil')}
+            className="mt-2 text-xs font-medium text-brand hover:underline"
+          >
+            Cambiar contraseña
+          </button>
+          <button
             onClick={() => {
               logout();
               navigate('/login');
             }}
-            className="mt-3 text-xs font-medium text-ink/50 hover:text-ink"
+            className="mt-2 text-xs font-medium text-ink/50 hover:text-ink"
           >
             Cerrar sesión
           </button>

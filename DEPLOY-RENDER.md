@@ -10,93 +10,93 @@ https://one-price-maquila.onrender.com
 └── /api/v1/*   → API Express
 ```
 
+**Base de datos recomendada:** Google Sheets (`DATA_STORE=sheets`). No necesitas Postgres en Render.  
+Ver [GOOGLE-SHEETS.md](./GOOGLE-SHEETS.md) para crear la hoja y el service account.
+
 ---
 
-## Opción 1 — Blueprint (más rápido)
+## Opción 1 — Blueprint (Google Sheets)
 
-1. Sube el repo a **GitHub** (ver pasos abajo si aún no lo tienes).
-2. Entra en [dashboard.render.com/blueprints](https://dashboard.render.com/blueprints).
-3. **New Blueprint Instance** → conecta GitHub → selecciona `one-price-maquila`.
-4. Render lee `render.yaml` y crea:
-   - Base de datos PostgreSQL (`one-price-db`)
-   - Web Service (`one-price-maquila`)
-5. Confirma y espera el deploy (5–10 min en plan free).
-6. Abre la URL que Render asigna (ej. `https://one-price-maquila.onrender.com`).
-
-### Seed (datos demo)
-
-Render → servicio **one-price-maquila** → **Shell**:
+1. Sube el repo a **GitHub** (`MAQUILA-IRAPUATO`).
+2. [dashboard.render.com/blueprints](https://dashboard.render.com/blueprints) → **New Blueprint Instance**.
+3. Render lee `render.yaml` y crea solo el **Web Service** (sin base de datos Postgres).
+4. En el servicio, agrega las variables que el blueprint no puede generar:
+   - `GOOGLE_SHEETS_ID` — ID de tu spreadsheet
+   - `GOOGLE_SERVICE_ACCOUNT_JSON` — JSON completo del service account en una línea
+5. Deploy → Shell:
 
 ```bash
-npm run db:seed
+npm run sheets:seed
 ```
 
 Login: `owner@oneprice.local` / `cambiar123`
 
 ---
 
-## Opción 2 — Manual en el dashboard
+## Opción 2 — Web Service manual (Google Sheets)
 
-### 1. Base de datos
+### 1. Web Service
 
-1. **New +** → **PostgreSQL**
-2. Name: `one-price-db`
-3. Plan: Free
-4. Create
-
-Anota **Internal Database URL** (para el Web Service).
-
-### 2. Web Service
-
-1. **New +** → **Web Service**
-2. Conecta el repo GitHub `one-price-maquila`
-3. Configuración:
+1. **New +** → **Web Service** → conecta el repo
+2. Configuración:
 
 | Campo | Valor |
 |-------|--------|
 | Name | `one-price-maquila` |
-| Region | Oregon (o el más cercano) |
-| Branch | `main` |
-| Root Directory | *(vacío — raíz del repo)* |
-| Runtime | Node |
 | Build Command | `npm ci && npm run build:all` |
-| Start Command | `npm run start:prod` |
+| Start Command | `node dist/server.js` |
 
-### 3. Variables de entorno
+### 2. Variables de entorno
 
 | Variable | Valor |
 |----------|--------|
 | `NODE_ENV` | `production` |
 | `HOST` | `0.0.0.0` |
+| `DATA_STORE` | `sheets` |
 | `JWT_EXPIRES_IN` | `7d` |
 | `VITE_API_URL` | `/api/v1` |
 | `JWT_SECRET` | `openssl rand -hex 32` |
-| `DATABASE_URL` | Internal URL de Postgres (pegar) |
+| `GOOGLE_SHEETS_ID` | ID de la hoja |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | JSON del service account (una línea) |
 
-### 4. Deploy
+### 3. Seed
 
-- **Create Web Service**
-- Health check: `/api/v1/health`
-- Shell → `npm run db:seed`
+Shell → `npm run sheets:seed`
 
 ---
 
-## Subir código a GitHub (si falta)
+## Opción 3 — PostgreSQL (alternativa)
+
+Si prefieres Postgres en Render, usa `render-postgres.yaml` o crea manualmente:
+
+| Variable | Valor |
+|----------|--------|
+| `DATA_STORE` | `postgres` (o vacío) |
+| `DATABASE_URL` | Internal URL de Postgres |
+| Start Command | `npm run start:prod:postgres` |
+
+Seed: `npm run db:seed`
+
+**Nota:** plan free solo permite **una** base Postgres activa por cuenta. Si ya tienes `one-price-db`, reutilízala o elimina la antigua.
+
+---
+
+## Subir código a GitHub
 
 ```bash
 cd ~/one-price-maquila
 git add .
 git status   # confirma que .env NO aparece
-git commit -m "Deploy Render: API + frontend unificado"
+git commit -m "Migración Google Sheets + deploy Render"
 ```
 
-Crea repo vacío en [github.com/new](https://github.com/new) y:
+Push con GitHub Desktop o:
 
 ```bash
-git remote add origin https://github.com/TU-USUARIO/one-price-maquila.git
-git branch -M main
-git push -u origin main
+git push origin main
 ```
+
+Repo: `https://github.com/emiliogarcia/MAQUILA-IRAPUATO`
 
 ---
 
@@ -104,7 +104,7 @@ git push -u origin main
 
 | URL | Esperado |
 |-----|----------|
-| `https://TU-APP.onrender.com/api/v1/health` | `{"status":"ok",...}` |
+| `https://TU-APP.onrender.com/api/v1/health` | `{"status":"ok","dataStore":"google-sheets",...}` |
 | `https://TU-APP.onrender.com/` | Pantalla de login |
 | Login dueño | Dashboard con datos (tras seed) |
 
@@ -113,25 +113,29 @@ git push -u origin main
 ## Plan Free — cosas a saber
 
 - El servicio **se duerme** tras ~15 min sin uso; el primer acceso tarda ~30–60 s.
-- Postgres free expira tras 90 días (Render avisa); exporta datos antes.
+- Con Sheets no hay DB que expire en Render.
 - Para producción real en la tienda, considera plan **Starter** (~7 USD/mes).
 
 ---
 
-## Desarrollo local (sin cambios)
+## Desarrollo local
+
+**Google Sheets:**
+
+```bash
+# .env con DATA_STORE=sheets, GOOGLE_SHEETS_ID, GOOGLE_SERVICE_ACCOUNT_JSON
+npm run sheets:seed
+npm run dev
+npm run dev:web
+```
+
+**PostgreSQL:**
 
 ```bash
 docker compose up -d postgres
-npm run dev          # API :3001
-npm run dev:web      # Web :3000 (proxy /api)
-```
-
-Probar build unificado local:
-
-```bash
-npm run build:all
-NODE_ENV=production npm run start:prod
-# Abre http://localhost:3001
+npm run db:seed
+npm run dev
+npm run dev:web
 ```
 
 ---
@@ -141,7 +145,8 @@ NODE_ENV=production npm run start:prod
 | Problema | Solución |
 |----------|----------|
 | Build falla en `web` | Revisa logs; suele ser `npm ci --prefix web` |
-| 502 al abrir la app | Espera cold start; revisa logs y `DATABASE_URL` |
+| 502 al abrir la app | Espera cold start; revisa logs y credenciales Google |
 | Login no funciona | `VITE_API_URL` debe ser `/api/v1` (relativo) |
-| Sin datos | `npm run db:seed` en Shell |
-| JWT error al arrancar | `JWT_SECRET` no puede ser el valor de ejemplo |
+| Sin datos | `npm run sheets:seed` (Sheets) o `npm run db:seed` (Postgres) |
+| `GOOGLE_SHEETS_ID` error | Variable faltante o hoja no compartida con el service account |
+| Blueprint DB duplicada | Usa blueprint sin `databases` (actual `render.yaml`) o solo Web Service manual |

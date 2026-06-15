@@ -44,6 +44,7 @@ export function createApp() {
       status: 'ok',
       service: 'one-price-maquila',
       version: '1.0.0',
+      dataStore: process.env.DATA_STORE === 'sheets' ? 'google-sheets' : 'postgresql',
       design: UI_COLORS,
     });
   });

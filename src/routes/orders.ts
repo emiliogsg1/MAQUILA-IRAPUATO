@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { OrderStatus, GarmentDeliveryStatus } from '@prisma/client';
-import { prisma } from '../lib/prisma';
+import { db } from '../db';
 import { AuthRequest, requireAuth, requirePermissions } from '../middleware/auth';
 import {
   assertClientAccess,
@@ -10,18 +10,6 @@ import {
 } from '../utils/access';
 
 const router = Router();
-
-const ORDER_INCLUDE = {
-  client: { select: { id: true, name: true, phone: true } },
-  createdBy: { select: { id: true, name: true } },
-  garments: {
-    include: {
-      priceItem: { select: { id: true, name: true, specification: true, category: true } },
-    },
-    orderBy: { tagNumber: 'asc' as const },
-  },
-  _count: { select: { incidents: true, deliveries: true } },
-};
 
 function enrichOrder(order: {
   promisedDeliveryDate: Date;
@@ -51,14 +39,12 @@ function enrichOrder(order: {
 }
 
 async function generateFolio(clientId: string) {
-  const client = await prisma.client.findUniqueOrThrow({ where: { id: clientId } });
+  const client = await db.findClientById(clientId);
+  if (!client) throw Object.assign(new Error('Cliente no encontrado'), { status: 404 });
   const slug = client.name.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
   const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const prefix = `OP-${slug}-${dateStr}`;
-  const last = await prisma.order.findFirst({
-    where: { folio: { startsWith: prefix } },
-    orderBy: { folio: 'desc' },
-  });
+  const last = await db.findLastOrderByFolioPrefix(prefix);
   let seq = 1;
   if (last) seq = parseInt(last.folio.split('-').pop() ?? '0', 10) + 1;
   return `${prefix}-${String(seq).padStart(4, '0')}`;
@@ -71,15 +57,11 @@ router.get('/', requireAuth, requirePermissions('order:read'), async (req: AuthR
       req.user!.clientId,
       req.query.clientId as string | undefined,
     );
-    const orders = await prisma.order.findMany({
-      where: {
-        ...(clientId ? { clientId } : {}),
-        ...(req.query.status ? { status: req.query.status as OrderStatus } : {}),
-      },
-      include: ORDER_INCLUDE,
-      orderBy: { createdAt: 'desc' },
+    const orders = await db.findOrders({
+      clientId,
+      status: req.query.status as string | undefined,
     });
-    res.json(orders.map(enrichOrder));
+    res.json(orders.map((o) => enrichOrder(o as never)));
   } catch (e) {
     next(e);
   }
@@ -87,23 +69,10 @@ router.get('/', requireAuth, requirePermissions('order:read'), async (req: AuthR
 
 router.get('/:id', requireAuth, requirePermissions('order:read'), async (req: AuthRequest, res, next) => {
   try {
-    const order = await prisma.order.findUnique({
-      where: { id: req.params.id },
-      include: {
-        ...ORDER_INCLUDE,
-        deliveries: {
-          include: { deliveredBy: { select: { id: true, name: true } }, checklist: true },
-          orderBy: { deliveredAt: 'desc' },
-        },
-        incidents: {
-          include: { reportedBy: { select: { id: true, name: true } } },
-          orderBy: { createdAt: 'desc' },
-        },
-      },
-    });
+    const order = await db.findOrderById(req.params.id, { deliveries: true, incidents: true });
     if (!order) return res.status(404).json({ message: 'Orden no encontrada' });
-    assertClientAccess(req.user!.role, req.user!.clientId, order.clientId);
-    res.json(enrichOrder(order));
+    assertClientAccess(req.user!.role, req.user!.clientId, (order as { clientId: string }).clientId);
+    res.json(enrichOrder(order as never));
   } catch (e) {
     next(e);
   }
@@ -116,9 +85,9 @@ router.post('/', requireAuth, requirePermissions('order:write'), async (req: Aut
       return res.status(400).json({ message: 'La orden debe tener al menos una prenda' });
     }
 
-    const priceItems = await prisma.priceItem.findMany({
-      where: { id: { in: garments.map((g: { priceItemId: string }) => g.priceItemId) }, active: true },
-    });
+    const priceItems = await db.findPricesByIds(
+      garments.map((g: { priceItemId: string }) => g.priceItemId),
+    );
     if (priceItems.length !== garments.length) {
       return res.status(400).json({ message: 'Prenda no encontrada en lista de precios' });
     }
@@ -153,8 +122,8 @@ router.post('/', requireAuth, requirePermissions('order:write'), async (req: Aut
     );
 
     const folio = await generateFolio(clientId);
-    const order = await prisma.order.create({
-      data: {
+    const order = await db.createOrder(
+      {
         folio,
         clientId,
         createdByUserId: req.user!.sub,
@@ -162,11 +131,10 @@ router.post('/', requireAuth, requirePermissions('order:write'), async (req: Aut
         promisedDeliveryDate: new Date(promisedDeliveryDate),
         notes: notes ?? null,
         total,
-        garments: { create: garmentData },
       },
-      include: ORDER_INCLUDE,
-    });
-    res.status(201).json(enrichOrder(order));
+      garmentData,
+    );
+    res.status(201).json(enrichOrder(order as never));
   } catch (e) {
     next(e);
   }
@@ -174,28 +142,22 @@ router.post('/', requireAuth, requirePermissions('order:write'), async (req: Aut
 
 router.patch('/:id/status', requireAuth, requirePermissions('order:write'), async (req: AuthRequest, res, next) => {
   try {
-    const order = await prisma.order.findUnique({
-      where: { id: req.params.id },
-      include: { garments: true },
-    });
+    const order = await db.findOrderRawById(req.params.id);
     if (!order) return res.status(404).json({ message: 'Orden no encontrada' });
     assertClientAccess(req.user!.role, req.user!.clientId, order.clientId);
 
     const { status } = req.body;
     if (status === OrderStatus.DELIVERED) {
-      const pending = order.garments.filter((g) => g.deliveryStatus === GarmentDeliveryStatus.PENDING);
-      const missing = order.garments.filter((g) => g.deliveryStatus === GarmentDeliveryStatus.MISSING);
+      const garments = await db.findGarmentsByOrderId(req.params.id);
+      const pending = garments.filter((g) => g.deliveryStatus === GarmentDeliveryStatus.PENDING);
+      const missing = garments.filter((g) => g.deliveryStatus === GarmentDeliveryStatus.MISSING);
       if (pending.length || missing.length) {
         return res.status(400).json({ message: 'Checklist incompleto o faltantes pendientes' });
       }
     }
 
-    const updated = await prisma.order.update({
-      where: { id: req.params.id },
-      data: { status },
-      include: ORDER_INCLUDE,
-    });
-    res.json(enrichOrder(updated));
+    const updated = await db.updateOrderStatus(req.params.id, status as OrderStatus);
+    res.json(enrichOrder(updated as never));
   } catch (e) {
     next(e);
   }

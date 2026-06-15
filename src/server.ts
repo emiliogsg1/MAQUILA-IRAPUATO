@@ -1,9 +1,9 @@
 import 'dotenv/config';
 import { createApp } from './app';
-import { prisma } from './lib/prisma';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const HOST = process.env.HOST ?? '0.0.0.0';
+const useSheets = process.env.DATA_STORE === 'sheets';
 
 async function main() {
   if (
@@ -14,11 +14,21 @@ async function main() {
     process.exit(1);
   }
 
-  await prisma.$connect();
+  if (useSheets) {
+    console.log('📊 Modo Google Sheets');
+    if (!process.env.GOOGLE_SHEETS_ID || !process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
+      console.error('❌ Configura GOOGLE_SHEETS_ID y GOOGLE_SERVICE_ACCOUNT_JSON');
+      process.exit(1);
+    }
+  } else {
+    const { prisma } = await import('./lib/prisma');
+    await prisma.$connect();
+    console.log('🗄️  Modo PostgreSQL');
+  }
 
   const app = createApp();
   app.listen(PORT, HOST, () => {
-    console.log(`🚀 API Express en http://${HOST}:${PORT}/api/v1`);
+    console.log(`🚀 API en http://${HOST}:${PORT}/api/v1`);
     console.log(`   Health: http://${HOST}:${PORT}/api/v1/health`);
   });
 }
