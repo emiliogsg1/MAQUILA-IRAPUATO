@@ -12,6 +12,7 @@ import paymentsRoutes from './routes/payments';
 import accountRoutes from './routes/account';
 import dashboardRoutes from './routes/dashboard';
 import importRoutes from './routes/import';
+import { isSheetsMode } from './db';
 import { UI_COLORS } from './types';
 
 export function createApp() {
@@ -44,7 +45,7 @@ export function createApp() {
       status: 'ok',
       service: 'one-price-maquila',
       version: '1.0.0',
-      dataStore: process.env.DATA_STORE === 'sheets' ? 'google-sheets' : 'postgresql',
+      dataStore: isSheetsMode() ? 'google-sheets' : 'postgresql',
       design: UI_COLORS,
     });
   });

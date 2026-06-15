@@ -28,6 +28,10 @@ export async function findUserByEmail(email: string) {
   return prisma.user.findUnique({ where: { email }, include: { role: true } });
 }
 
+export async function findUserAuthById(id: string) {
+  return prisma.user.findUnique({ where: { id }, include: { role: true } });
+}
+
 export async function findUserById(id: string, withRole = false, withClient = false) {
   return prisma.user.findUnique({
     where: { id },

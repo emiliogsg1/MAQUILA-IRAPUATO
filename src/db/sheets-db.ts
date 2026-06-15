@@ -117,6 +117,23 @@ export async function findUserByEmail(email: string) {
   return { ...user, role };
 }
 
+export async function findUserAuthById(id: string) {
+  const users = await all('users');
+  const row = users.find((u) => u.id === id);
+  if (!row) return null;
+  const user = pickUser(row);
+  const roles = await all('roles');
+  const roleRow = roles.find((r) => r.id === user.roleId);
+  if (!roleRow) return null;
+  const role = {
+    id: roleRow.id,
+    name: roleRow.name,
+    code: roleRow.code,
+    permissions: T.parseJson<string[]>(roleRow.permissions, []),
+  };
+  return { ...user, role };
+}
+
 export async function findUserById(id: string, withRole = false, withClient = false) {
   const users = await all('users');
   const row = users.find((u) => u.id === id);

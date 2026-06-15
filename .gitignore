@@ -4,6 +4,7 @@ web/dist
 .env
 .env.local
 secrets/
+prisma/*.js
 *.log
 *.tsbuildinfo
 .DS_Store

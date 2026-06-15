@@ -1,9 +1,9 @@
 import 'dotenv/config';
 import { createApp } from './app';
+import { isSheetsMode } from './db';
 
 const PORT = Number(process.env.PORT ?? 3001);
 const HOST = process.env.HOST ?? '0.0.0.0';
-const useSheets = process.env.DATA_STORE === 'sheets';
 
 async function main() {
   if (
@@ -14,13 +14,13 @@ async function main() {
     process.exit(1);
   }
 
-  if (useSheets) {
+  if (isSheetsMode()) {
     console.log('📊 Modo Google Sheets');
-    if (!process.env.GOOGLE_SHEETS_ID || !process.env.GOOGLE_SERVICE_ACCOUNT_JSON) {
-      console.error('❌ Configura GOOGLE_SHEETS_ID y GOOGLE_SERVICE_ACCOUNT_JSON');
+  } else {
+    if (!process.env.DATABASE_URL) {
+      console.error('❌ Configura DATABASE_URL para PostgreSQL');
       process.exit(1);
     }
-  } else {
     const { prisma } = await import('./lib/prisma');
     await prisma.$connect();
     console.log('🗄️  Modo PostgreSQL');

@@ -76,7 +76,7 @@ router.post('/change-password', requireAuth, async (req: AuthRequest, res, next)
       return res.status(400).json({ message: 'La nueva contraseña debe tener al menos 6 caracteres' });
     }
 
-    const user = await db.findUserByEmail(req.user!.email);
+    const user = await db.findUserAuthById(req.user!.sub);
     if (!user?.active) {
       return res.status(401).json({ message: 'Usuario no encontrado' });
     }
