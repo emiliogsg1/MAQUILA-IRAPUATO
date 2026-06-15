@@ -1,7 +1,6 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
-import fs from 'fs';
 import authRoutes from './routes/auth';
 import clientsRoutes from './routes/clients';
 import pricesRoutes from './routes/prices';
@@ -13,6 +12,7 @@ import accountRoutes from './routes/account';
 import dashboardRoutes from './routes/dashboard';
 import importRoutes from './routes/import';
 import { isSheetsMode } from './db';
+import { resolveWebDist } from './lib/web-dist';
 import { UI_COLORS } from './types';
 
 export function createApp() {
@@ -41,11 +41,13 @@ export function createApp() {
   const api = express.Router();
 
   api.get('/health', (_req, res) => {
+    const webDist = resolveWebDist();
     res.json({
       status: 'ok',
       service: 'one-price-maquila',
       version: '1.0.0',
       dataStore: isSheetsMode() ? 'google-sheets' : 'postgresql',
+      frontend: webDist ? 'ready' : 'missing',
       design: UI_COLORS,
     });
   });
@@ -61,18 +63,31 @@ export function createApp() {
   api.use('/dashboard', dashboardRoutes);
   api.use('/import', importRoutes);
 
+  api.use((_req, res) => {
+    res.status(404).json({ message: 'Ruta API no encontrada' });
+  });
+
   app.use('/api/v1', api);
 
-  if (process.env.NODE_ENV === 'production') {
-    const webDist = path.join(__dirname, '../web/dist');
-    if (fs.existsSync(webDist)) {
-      app.use(express.static(webDist, { index: false }));
-      app.get('*', (req, res, next) => {
-        if (req.path.startsWith('/api/')) return next();
-        res.sendFile(path.join(webDist, 'index.html'));
+  const webDist = resolveWebDist();
+  if (webDist) {
+    app.use(express.static(webDist, { index: false }));
+
+    const sendSpa = (_req: express.Request, res: express.Response, next: express.NextFunction) => {
+      res.sendFile(path.join(webDist, 'index.html'), (err) => {
+        if (err) next(err);
       });
-    }
+    };
+
+    app.get('/', sendSpa);
+    app.get(/^\/(?!api\/).*/, sendSpa);
+  } else if (process.env.NODE_ENV === 'production') {
+    console.warn('⚠️  web/dist no encontrado — solo API disponible en /api/v1');
   }
+
+  app.use((_req, res) => {
+    res.status(404).json({ message: 'No encontrado' });
+  });
 
   app.use((err: Error & { status?: number }, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     const status = err.status ?? 500;

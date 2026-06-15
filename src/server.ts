@@ -27,6 +27,13 @@ async function main() {
   }
 
   const app = createApp();
+  const webDist = (await import('./lib/web-dist')).resolveWebDist();
+  if (webDist) {
+    console.log(`🖥️  Frontend: ${webDist}`);
+  } else if (process.env.NODE_ENV === 'production') {
+    console.warn('⚠️  Frontend no compilado — ejecuta npm run build:all');
+  }
+
   app.listen(PORT, HOST, () => {
     console.log(`🚀 API en http://${HOST}:${PORT}/api/v1`);
     console.log(`   Health: http://${HOST}:${PORT}/api/v1/health`);
