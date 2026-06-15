@@ -1,0 +1,323 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum OrderStatus {
+  RECEIVED
+  IN_PROCESS
+  READY
+  DELIVERED
+  PARTIAL_DELIVERY
+}
+
+enum GarmentDeliveryStatus {
+  PENDING
+  DELIVERED
+  MISSING
+}
+
+enum IncidentType {
+  DAMAGE
+  LOSS
+  STAIN
+  PROCESS_ERROR
+  OTHER
+}
+
+enum IncidentStatus {
+  OPEN
+  RESOLVED
+}
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+  SPEI
+  CARD
+  OTHER
+}
+
+enum PriceCategory {
+  TINTORERIA
+  ROPA_CAMA
+  CORTINAS
+  ACCESORIOS
+}
+
+enum DayOfWeek {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
+// ─── Role ────────────────────────────────────────────────────────────────────
+
+model Role {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  code        String   @unique
+  permissions String[]
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users User[]
+
+  @@map("roles")
+}
+
+// ─── Client (maquilador B2B) ─────────────────────────────────────────────────
+
+model Client {
+  id            String        @id @default(uuid())
+  name          String
+  contactName   String?       @map("contact_name")
+  phone         String?
+  email         String?
+  paymentMethod String?       @map("payment_method")
+  notes         String?
+  active        Boolean       @default(true)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  deliverySchedules ClientDeliverySchedule[]
+  portalUser        User?
+  orders            Order[]
+  payments          Payment[]
+  weeklyStatements  WeeklyStatement[]
+
+  @@map("clients")
+}
+
+model ClientDeliverySchedule {
+  id            String    @id @default(uuid())
+  clientId      String    @map("client_id")
+  dayOfWeek     DayOfWeek @map("day_of_week")
+  deliveryTime  String    @map("delivery_time")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, dayOfWeek])
+  @@map("client_delivery_schedules")
+}
+
+// ─── User ────────────────────────────────────────────────────────────────────
+
+model User {
+  id           String   @id @default(uuid())
+  roleId       String   @map("role_id")
+  clientId     String?  @unique @map("client_id")
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  role   Role    @relation(fields: [roleId], references: [id])
+  client Client? @relation(fields: [clientId], references: [id])
+
+  ordersCreated   Order[]         @relation("OrderCreatedBy")
+  deliveriesMade  Delivery[]      @relation("DeliveryBy")
+  incidentsReported Incident[]    @relation("IncidentReporter")
+  paymentsRegistered Payment[]    @relation("PaymentRegistrar")
+  statementsGenerated WeeklyStatement[] @relation("StatementGenerator")
+  auditLogs       AuditLog[]
+
+  @@map("users")
+}
+
+// ─── Price List ──────────────────────────────────────────────────────────────
+
+model PriceItem {
+  id               String        @id @default(uuid())
+  category         PriceCategory
+  name             String
+  specification    String?
+  price            Decimal       @db.Decimal(10, 2)
+  code             String        @unique
+  requiresLeonPlant Boolean      @default(false) @map("requires_leon_plant")
+  active           Boolean       @default(true)
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
+
+  orderGarments OrderGarment[]
+
+  @@unique([name, specification])
+  @@map("price_items")
+}
+
+// ─── Order ───────────────────────────────────────────────────────────────────
+
+model Order {
+  id                   String      @id @default(uuid())
+  folio                String      @unique
+  clientId             String      @map("client_id")
+  createdByUserId      String      @map("created_by_user_id")
+  entryDate            DateTime    @map("entry_date") @db.Date
+  promisedDeliveryDate DateTime    @map("promised_delivery_date") @db.Date
+  status               OrderStatus @default(RECEIVED)
+  total                Decimal     @default(0) @db.Decimal(10, 2)
+  notes                String?
+  createdAt            DateTime    @default(now()) @map("created_at")
+  updatedAt            DateTime    @updatedAt @map("updated_at")
+
+  client      Client         @relation(fields: [clientId], references: [id])
+  createdBy   User           @relation("OrderCreatedBy", fields: [createdByUserId], references: [id])
+  garments    OrderGarment[]
+  deliveries  Delivery[]
+  incidents   Incident[]
+
+  @@map("orders")
+}
+
+// ─── Order Garment (prenda con etiqueta) ─────────────────────────────────────
+
+model OrderGarment {
+  id                  String                @id @default(uuid())
+  orderId             String                @map("order_id")
+  priceItemId         String                @map("price_item_id")
+  tagNumber           String                @map("tag_number")
+  quantity            Int                   @default(1)
+  unitPrice           Decimal               @map("unit_price") @db.Decimal(10, 2)
+  lineTotal           Decimal               @map("line_total") @db.Decimal(10, 2)
+  requiresLeonPlant   Boolean               @default(false) @map("requires_leon_plant")
+  estimatedReturnDate DateTime?             @map("estimated_return_date") @db.Date
+  deliveryStatus      GarmentDeliveryStatus @default(PENDING) @map("delivery_status")
+  deliveredAt         DateTime?             @map("delivered_at")
+  createdAt           DateTime              @default(now()) @map("created_at")
+  updatedAt           DateTime              @updatedAt @map("updated_at")
+
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  priceItem PriceItem @relation(fields: [priceItemId], references: [id])
+  incidents Incident[]
+  checklistItems DeliveryChecklistItem[]
+
+  @@unique([orderId, tagNumber])
+  @@map("order_garments")
+}
+
+// ─── Delivery & Checklist ────────────────────────────────────────────────────
+
+model Delivery {
+  id              String   @id @default(uuid())
+  orderId         String   @map("order_id")
+  deliveredByUserId String @map("delivered_by_user_id")
+  deliveredAt     DateTime @map("delivered_at")
+  onTime          Boolean  @map("on_time")
+  notes           String?
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  order       Order                   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  deliveredBy User                    @relation("DeliveryBy", fields: [deliveredByUserId], references: [id])
+  checklist   DeliveryChecklistItem[]
+
+  @@map("deliveries")
+}
+
+model DeliveryChecklistItem {
+  id         String                @id @default(uuid())
+  deliveryId String                @map("delivery_id")
+  garmentId  String                @map("garment_id")
+  status     GarmentDeliveryStatus
+  createdAt  DateTime              @default(now()) @map("created_at")
+
+  delivery Delivery     @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  garment  OrderGarment @relation(fields: [garmentId], references: [id])
+
+  @@map("delivery_checklist_items")
+}
+
+// ─── Incidents ───────────────────────────────────────────────────────────────
+
+model Incident {
+  id               String         @id @default(uuid())
+  orderId          String         @map("order_id")
+  garmentId        String?        @map("garment_id")
+  tagNumber        String         @map("tag_number")
+  type             IncidentType
+  description      String
+  reportedByUserId String         @map("reported_by_user_id")
+  status           IncidentStatus @default(OPEN)
+  resolutionNotes  String?        @map("resolution_notes")
+  resolvedAt       DateTime?      @map("resolved_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  order      Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  garment    OrderGarment? @relation(fields: [garmentId], references: [id])
+  reportedBy User          @relation("IncidentReporter", fields: [reportedByUserId], references: [id])
+
+  @@map("incidents")
+}
+
+// ─── Payments & Weekly Statements ────────────────────────────────────────────
+
+model Payment {
+  id                 String        @id @default(uuid())
+  clientId           String        @map("client_id")
+  amount             Decimal       @db.Decimal(10, 2)
+  method             PaymentMethod
+  reference          String?
+  paidAt             DateTime      @map("paid_at")
+  registeredByUserId String        @map("registered_by_user_id")
+  weekEndingDate     DateTime?     @map("week_ending_date") @db.Date
+  notes              String?
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  client       Client @relation(fields: [clientId], references: [id])
+  registeredBy User   @relation("PaymentRegistrar", fields: [registeredByUserId], references: [id])
+
+  @@map("payments")
+}
+
+model WeeklyStatement {
+  id                 String   @id @default(uuid())
+  clientId           String   @map("client_id")
+  weekEndingDate     DateTime @map("week_ending_date") @db.Date
+  totalDelivered     Decimal  @map("total_delivered") @db.Decimal(10, 2)
+  totalPaid          Decimal  @map("total_paid") @db.Decimal(10, 2)
+  balance            Decimal  @db.Decimal(10, 2)
+  generatedByUserId  String   @map("generated_by_user_id")
+  generatedAt        DateTime @default(now()) @map("generated_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  client      Client @relation(fields: [clientId], references: [id])
+  generatedBy User   @relation("StatementGenerator", fields: [generatedByUserId], references: [id])
+
+  @@unique([clientId, weekEndingDate])
+  @@map("weekly_statements")
+}
+
+// ─── Audit Log ───────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  entity    String
+  entityId  String   @map("entity_id")
+  action    String
+  oldValue  Json?    @map("old_value")
+  newValue  Json?    @map("new_value")
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}

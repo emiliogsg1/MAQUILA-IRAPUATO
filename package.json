@@ -1,0 +1,41 @@
+{
+  "name": "one-price-maquila",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "dev:web": "npm run dev --prefix web",
+    "postinstall": "prisma generate",
+    "build": "prisma generate && tsc",
+    "build:web": "npm run build --prefix web",
+    "build:web:prod": "npm ci --prefix web && VITE_API_URL=/api/v1 npm run build --prefix web",
+    "build:all": "npm run build:web:prod && npm run build",
+    "start": "node dist/server.js",
+    "start:prod": "prisma db push --skip-generate && node dist/server.js",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:seed": "tsx prisma/seed.ts",
+    "db:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.14.0",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "prisma": "^5.14.0"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/jsonwebtoken": "^9.0.6",
+    "@types/node": "^20.14.0",
+    "tsx": "^4.15.0",
+    "typescript": "^5.4.0"
+  }
+}

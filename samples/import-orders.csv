@@ -1,0 +1,4 @@
+client_name,entry_date,promised_delivery_date,price_code,tag_number,quantity,estimated_return_date,notes
+Lavandería Centro,2025-06-10,2025-06-13,TIN_CAMISA,1001,1,,Recolección matutina
+Lavandería Centro,2025-06-10,2025-06-13,TIN_PANTALON,1002,1,,
+Lavandería Centro,2025-06-10,2025-06-13,TIN_TENIDO,1003,1,2025-07-10,Teñido a planta León
